@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة المالك - المحاسب الذهبي</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --gold: #f59e0b; --text: #f8fafc; --muted: #94a3b8; --green: #10b981; --red: #ef4444; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; }
+    .container { max-width: 600px; margin: 0 auto; }
+    h1 { color: var(--gold); text-align: center; font-size: 1.5rem; margin-bottom: 20px; }
+    .card { background: var(--card); border-radius: 12px; padding: 16px; margin-bottom: 12px; border: 1px solid #334155; }
+    .user-name { font-weight: bold; font-size: 1.1rem; color: #fff; }
+    .user-email { color: var(--muted); font-size: 0.9rem; margin: 4px 0 10px; word-break: break-all; }
+    .status { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 0.85rem; margin-bottom: 12px; font-weight: bold; }
+    .active { background: rgba(16, 185, 129, 0.2); color: var(--green); }
+    .expired { background: rgba(239, 68, 68, 0.2); color: var(--red); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { flex: 1; min-width: 70px; padding: 10px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 0.9rem; color: #fff; }
+    .btn-month { background: #2563eb; }
+    .btn-year { background: #7c3aed; }
+    .btn-stop { background: #dc2626; }
+    .btn-login { background: var(--gold); color: #000; width: 100%; padding: 12px; font-size: 1rem; margin-top: 10px; }
+    input { width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; box-sizing: border-box; }
+    #search { margin-bottom: 16px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h1>👑 لوحة المالك - المحاسب الذهبي</h1>
+
+  <!-- شاشة تسجيل الدخول -->
+  <div id="loginBox" class="card">
+    <input type="email" id="email" placeholder="إيميل المالك">
+    <input type="password" id="password" placeholder="كلمة المرور">
+    <button class="btn-login" onclick="login()">تسجيل الدخول</button>
+    <p id="loginErr" style="color: #ef4444; text-align: center; font-size: 0.9rem;"></p>
+  </div>
+
+  <!-- لوحة التحكم -->
+  <div id="panel" class="hidden">
+    <input type="text" id="search" placeholder="🔍 ابحث بالاسم أو الإيميل..." oninput="renderUsers()">
+    <div id="usersList">جاري تحميل المستخدمين...</div>
+    <button onclick="logout()" style="background:#334155; width:100%; margin-top:16px;">تسجيل الخروج</button>
+  </div>
+</div>
+
+<!-- مكتبات Firebase -->
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+<script>
+  // ⚠️ هام: استبدل هذه البيانات ببيانات firebaseConfig من مشروعك في Firebase (أو من ملف config/cloud.js)
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyBoKpFiw-c2TqtXlsAJGlLbHVDv3Jv4RcE",
+  authDomain: "yousef-e1644.firebaseapp.com",
+  projectId: "yousef-e1644",
+  storageBucket: "yousef-e1644.firebasestorage.app",
+  messagingSenderId: "461330207292",
+  appId: "1:461330207292:web:f81c9f87a5bda5e3452939",
+  measurementId: "G-SPVTEH2T8Q"
+};
+
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+
+  let allUsers = [];
+
+  function login() {
+    const email = document.getElementById('email').value;
+    const pass = document.getElementById('password').value;
+    auth.signInWithEmailAndPassword(email, pass)
+      .catch(e => document.getElementById('loginErr').innerText = "خطأ في الدخول: " + e.message);
+  }
+
+  function logout() { auth.signOut(); }
+
+  auth.onAuthStateChanged(user => {
+    if (user) {
+      document.getElementById('loginBox').classList.add('hidden');
+      document.getElementById('panel').classList.remove('hidden');
+      loadData();
+    } else {
+      document.getElementById('loginBox').classList.remove('hidden');
+      document.getElementById('panel').classList.add('hidden');
+    }
+  });
+
+  async function loadData() {
+    const usersSnap = await db.collection('users').get();
+    const subsSnap = await db.collection('subs').get();
+    const subsMap = {};
+    subsSnap.forEach(doc => subsMap[doc.id] = doc.data());
+
+    allUsers = [];
+    usersSnap.forEach(doc => {
+      allUsers.push({ id: doc.id, ...doc.data(), sub: subsMap[doc.id] || {} });
+    });
+    renderUsers();
+  }
+
+  function renderUsers() {
+    const q = document.getElementById('search').value.toLowerCase();
+    const container = document.getElementById('usersList');
+    container.innerHTML = '';
+
+    allUsers
+      .filter(u => (u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q))
+      .forEach(u => {
+        const sub = u.sub;
+        const endTs = sub.end && sub.end.toMillis ? sub.end.toMillis() : (typeof sub.end === 'number' ? sub.end : 0);
+        const now = Date.now();
+        const isActive = sub.on !== false && endTs > now;
+        const daysLeft = isActive ? Math.ceil((endTs - now) / (1000 * 60 * 60 * 24)) : 0;
+        const endDateStr = endTs ? new Date(endTs).toLocaleDateString('en-GB') : 'غير محدد';
+
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <div class="user-name">${u.name || 'مستخدم جديد'}</div>
+          <div class="user-email">${u.email || ''}</div>
+          <div class="status ${isActive ? 'active' : 'expired'}">
+            ${isActive ? `✅ فعّال (${daysLeft} يوم - حتى ${endDateStr})` : `❌ منتهي أو موقوف`}
+          </div>
+          <div class="actions">
+            <button class="btn-month" onclick="extendSub('${u.id}', 30, 'm')">+ شهر</button>
+            <button class="btn-year" onclick="extendSub('${u.id}', 365, 'y')">+ سنة</button>
+            <button class="btn-stop" onclick="stopSub('${u.id}')">إيقاف</button>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+  }
+
+  async function extendSub(uid, days, plan) {
+    const user = allUsers.find(u => u.id === uid);
+    const currentEnd = (user.sub.end && user.sub.end.toMillis) ? user.sub.end.toMillis() : Date.now();
+    const baseTime = currentEnd > Date.now() ? currentEnd : Date.now();
+    const newEnd = new Date(baseTime + days * 24 * 60 * 60 * 1000);
+
+    await db.collection('subs').doc(uid).set({
+      plan: plan,
+      on: true,
+      end: firebase.firestore.Timestamp.fromDate(newEnd)
+    }, { merge: true });
+
+    loadData();
+  }
+
+  async function stopSub(uid) {
+    if (!confirm('هل أنت متأكد من إيقاف اشتراك هذا المستخدم؟')) return;
+    await db.collection('subs').doc(uid).set({ on: false }, { merge: true });
+    loadData();
+  }
+</script>
+</body>
+</html>
